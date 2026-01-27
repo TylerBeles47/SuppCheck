@@ -1,7 +1,18 @@
 // OCR Service - handles Google Vision API calls via backend
-const API_URL = import.meta.env.VITE_OCR_API_URL || '';
 
 class OCRService {
+  /**
+   * Convert file to base64 string
+   */
+  fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = (error) => reject(error);
+    });
+  }
+
   /**
    * Extract text from an image file using Google Vision API
    * @param {File} imageFile - The image file to process
@@ -9,16 +20,18 @@ class OCRService {
    */
   async extractText(imageFile) {
     try {
-      // Create FormData to send the image
-      const formData = new FormData();
-      formData.append('image', imageFile);
-
       console.log('Sending image to OCR service:', imageFile.name);
 
+      // Convert image to base64
+      const base64Image = await this.fileToBase64(imageFile);
+
       // Call backend OCR endpoint
-      const response = await fetch(`${API_URL}/api/ocr`, {
+      const response = await fetch('/api/ocr', {
         method: 'POST',
-        body: formData,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ image: base64Image }),
       });
 
       if (!response.ok) {
@@ -53,7 +66,7 @@ class OCRService {
    */
   async checkHealth() {
     try {
-      const response = await fetch(`${API_URL}/health`);
+      const response = await fetch('/api/health');
       const data = await response.json();
       return data.status === 'OK';
     } catch (error) {
