@@ -29,8 +29,7 @@ export default function Navbar() {
     setIsOpen(false);
   }, [location]);
 
-  // Logic: Get only the part before "@"
-  const username = session?.user?.email?.split('@')[0];
+  const displayName = session?.user?.email;
 
   return (
     <nav className="border-b border-gray-200 bg-white/95 backdrop-blur-md sticky top-0 z-50 shadow-sm">
@@ -38,8 +37,8 @@ export default function Navbar() {
         <div className="flex items-center justify-between h-16">
 
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 group">
-            <img src={logo} alt="SuppleSafe" className="h-24 md:h-28 w-auto" />
+          <Link to="/" className="flex items-center gap-2 group overflow-hidden h-12 md:h-14">
+            <img src={logo} alt="SuppleSafe" className="h-24 md:h-28 w-auto object-cover" />
           </Link>
 
           {/* DESKTOP Menu */}
@@ -59,7 +58,7 @@ export default function Navbar() {
                 <>
                   <div className="text-right">
                     <p className="text-xs text-gray-500">Welcome,</p>
-                    <p className="text-sm font-bold text-brand-green capitalize">{username}</p>
+                    <p className="text-sm font-bold text-brand-green capitalize">{displayName}</p>
                   </div>
                   <button
                     onClick={handleLogout}
@@ -112,7 +111,7 @@ export default function Navbar() {
                   <div className="flex items-center justify-between mb-4">
                      <div>
                         <p className="text-xs text-gray-500">Signed in as</p>
-                        <p className="text-sm font-bold text-brand-green capitalize truncate max-w-[200px]">{username}</p>
+                        <p className="text-sm font-bold text-brand-green capitalize truncate max-w-[200px]">{displayName}</p>
                      </div>
                   </div>
                   <button
