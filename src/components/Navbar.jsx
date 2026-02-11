@@ -38,18 +38,18 @@ export default function Navbar() {
 
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2 group overflow-hidden h-12 md:h-14">
-            <img src={logo} alt="SuppleSafe" className="h-24 md:h-28 w-auto object-cover" />
+            <img src={logo} alt="SuppleSafe" className="h-44 md:h-40 w-auto object-cover" />
           </Link>
 
           {/* DESKTOP Menu */}
           <div className="hidden md:flex items-center gap-6">
-            <Link to="/" className="text-sm font-medium text-brand-navy hover:text-brand-green transition">Home</Link>
-            <Link to="/checker" className="text-sm font-medium text-brand-navy hover:text-brand-green transition">Checker</Link>
+            <Link to="/" className="text-md font-medium text-brand-navy hover:text-brand-green transition">Home</Link>
+            <Link to="/checker" className="text-md font-medium text-brand-navy hover:text-brand-green transition">Checker</Link>
 
             {session && (
               <>
-                <Link to="/history" className="text-sm font-medium text-brand-navy hover:text-brand-green transition">History</Link>
-                <Link to="/medications" className="text-sm font-medium text-brand-navy hover:text-brand-green transition">Medications</Link>
+                <Link to="/history" className="text-md font-medium text-brand-navy hover:text-brand-green transition">History</Link>
+                <Link to="/medications" className="text-md font-medium text-brand-navy hover:text-brand-green transition">Medications</Link>
               </>
             )}
 
