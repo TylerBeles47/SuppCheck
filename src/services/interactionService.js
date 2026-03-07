@@ -33,27 +33,32 @@ class InteractionService {
     const prompt = `
 You are a clinical pharmacist reviewing FDA drug label data.
 
-Drug: ${drugName}
-Supplement: ${supplementName}
+Drug (medication the patient takes): ${drugName}
+Supplement (from scanned label, may contain OCR errors or alternate names): ${supplementName}
 
-FDA label text (drug interactions / warnings):
+FDA label text (drug interactions / warnings / contraindications):
 """
 ${fdaText.substring(0, 4000)}
 """
 
-Does this FDA text mention an interaction with "${supplementName}" or a closely related compound (e.g. common aliases, metabolites, or ingredient families)?
+Task: Determine if this FDA text documents an interaction between ${drugName} and "${supplementName}".
 
-If YES, respond with this exact JSON:
+Important notes:
+- The supplement name may have OCR errors or alternate spellings (e.g. "st johns wort" = "St. John's Wort", "vit c" = "Vitamin C", "magnes" = "Magnesium")
+- Match by the core compound, not exact wording — consider botanical names, common names, and extract forms
+- Only report an interaction if it is clearly documented in the FDA text above
+
+If an interaction IS documented, respond with this exact JSON:
 {
   "found": true,
   "severity": "Major" | "Moderate" | "Minor",
-  "explanation": "2-3 sentences in plain English explaining why this combination is dangerous or concerning — focus on what actually happens to the patient",
-  "mechanism": "1 sentence on the pharmacological or biochemical mechanism (e.g. enzyme inhibition, additive effects, displacement)",
-  "fdaExcerpt": "copy the most relevant 1-3 sentences verbatim from the FDA text",
-  "recommendation": "specific action the user should take (e.g. avoid, consult doctor, monitor closely)"
+  "explanation": "2-3 sentences written for someone with no medical background. Describe what this supplement does to the medication and what the patient might experience. Avoid all medical jargon — no abbreviations like INR, CYP3A4, etc. Use plain words like 'blood-thinning medication', 'makes the drug less effective', 'increases the risk of bleeding'. Focus on real-world impact.",
+  "mechanism": "1 sentence for a healthcare provider describing the pharmacological mechanism — technical language is fine here (e.g. CYP3A4 induction, P-glycoprotein, protein displacement)",
+  "fdaExcerpt": "the most relevant 1-3 sentences copied verbatim from the FDA text",
+  "recommendation": "A short, direct action the patient should take. Written simply, e.g. 'Talk to your doctor before taking this supplement' or 'Avoid combining these — this is a serious interaction'"
 }
 
-If NO interaction is found in the text, respond with exactly:
+If NO interaction is documented in the text above, respond with exactly:
 { "found": false }
 
 Respond ONLY with valid JSON. No markdown, no extra text.
@@ -70,7 +75,7 @@ Respond ONLY with valid JSON. No markdown, no extra text.
   }
 
   static async checkInteractions(userDrugs, supplementIngredients) {
-    const allInteractions = { Major: [], Moderate: [], Minor: [] };
+    const allInteractions = { Major: [], Moderate: [], Minor: [], clean: [] };
 
     for (const drug of userDrugs) {
       let labelData = null;
@@ -80,7 +85,10 @@ Respond ONLY with valid JSON. No markdown, no extra text.
         console.error(`FDA label fetch failed for ${drug.name}:`, e);
       }
 
-      if (!labelData) continue;
+      if (!labelData) {
+        allInteractions.clean.push({ drug: drug.name, reason: 'No FDA label found' });
+        continue;
+      }
 
       // Combine the relevant label sections into one text block
       const sections = ['drug_interactions', 'warnings_and_precautions', 'contraindications', 'warnings'];
@@ -92,19 +100,23 @@ Respond ONLY with valid JSON. No markdown, no extra text.
         }
       }
 
-      if (!combinedText.trim()) continue;
+      if (!combinedText.trim()) {
+        allInteractions.clean.push({ drug: drug.name, reason: 'No interaction data in FDA label' });
+        continue;
+      }
+
+      let foundAnyForThisDrug = false;
 
       for (const ingredient of supplementIngredients) {
-        // Quick pre-filter: only call Gemini if there's a plausible mention
-        const firstWord = ingredient.toLowerCase().split(' ')[0];
         const textLower = combinedText.toLowerCase();
-        if (!textLower.includes(ingredient.toLowerCase()) && !textLower.includes(firstWord)) {
-          continue;
-        }
+        const meaningfulWords = ingredient.toLowerCase().split(/[\s,.()+/-]+/).filter(w => w.length > 3);
+        const foundInText = meaningfulWords.length === 0 || meaningfulWords.some(w => textLower.includes(w));
+        if (!foundInText) continue;
 
         const result = await this.explainInteraction(drug.name, ingredient, combinedText);
 
         if (result && result.found) {
+          foundAnyForThisDrug = true;
           const severity = result.severity || 'Minor';
           allInteractions[severity].push({
             supplement: ingredient,
@@ -117,8 +129,11 @@ Respond ONLY with valid JSON. No markdown, no extra text.
           });
         }
 
-        // Avoid hammering Gemini
         await new Promise(resolve => setTimeout(resolve, 300));
+      }
+
+      if (!foundAnyForThisDrug) {
+        allInteractions.clean.push({ drug: drug.name });
       }
     }
 

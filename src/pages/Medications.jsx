@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
-import { Pill, Plus, Trash2, Loader, Save, RefreshCw } from 'lucide-react';
+import { Pill, Plus, Trash2, Loader, Save, RefreshCw, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const DEFAULT_MEDS_SEED = [
@@ -9,6 +9,99 @@ const DEFAULT_MEDS_SEED = [
   { name: "Metformin", dose: "500mg • Twice daily" },
   { name: "Atorvastatin", dose: "20mg • Daily" }
 ];
+
+function MedicationAutocomplete({ value, onChange }) {
+  const [suggestions, setSuggestions] = useState([]);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const debounceRef = useRef(null);
+  const wrapperRef = useRef(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClick = (e) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
+
+  const fetchSuggestions = useCallback(async (term) => {
+    if (term.length < 2) {
+      setSuggestions([]);
+      setShowDropdown(false);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const res = await fetch(
+        `https://rxnav.nlm.nih.gov/REST/spellingsuggestions.json?name=${encodeURIComponent(term)}`
+      );
+      const data = await res.json();
+      const list = data?.suggestionGroup?.suggestionList?.suggestion || [];
+      setSuggestions(list.slice(0, 8));
+      setShowDropdown(list.length > 0);
+    } catch (e) {
+      setSuggestions([]);
+      setShowDropdown(false);
+    } finally {
+      setIsSearching(false);
+    }
+  }, []);
+
+  const handleChange = (e) => {
+    const val = e.target.value;
+    onChange(val);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => fetchSuggestions(val), 300);
+  };
+
+  const handleSelect = (name) => {
+    // Capitalize first letter of each word to match proper drug name format
+    const formatted = name.replace(/\b\w/g, c => c.toUpperCase());
+    onChange(formatted);
+    setSuggestions([]);
+    setShowDropdown(false);
+  };
+
+  return (
+    <div ref={wrapperRef} className="relative flex-1">
+      <div className="relative">
+        <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400 pointer-events-none" />
+        <input
+          type="text"
+          placeholder="Drug Name (e.g. Lisinopril)"
+          autoComplete="off"
+          className="w-full bg-white border border-gray-200 rounded-lg pl-9 pr-4 py-2 text-brand-navy focus:border-brand-green focus:ring-2 focus:ring-brand-green/50 outline-none transition"
+          value={value}
+          onChange={handleChange}
+          onFocus={() => suggestions.length > 0 && setShowDropdown(true)}
+        />
+        {isSearching && (
+          <Loader className="absolute right-3 top-2.5 w-4 h-4 text-gray-400 animate-spin" />
+        )}
+      </div>
+
+      {showDropdown && (
+        <ul className="absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
+          {suggestions.map((name, i) => (
+            <li
+              key={i}
+              onMouseDown={() => handleSelect(name)}
+              className="px-4 py-2.5 text-sm text-brand-navy hover:bg-brand-green/10 cursor-pointer flex items-center gap-2 border-b border-gray-100 last:border-0"
+            >
+              <Pill className="w-3.5 h-3.5 text-brand-green shrink-0" />
+              {name.replace(/\b\w/g, c => c.toUpperCase())}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function Medications() {
   const [meds, setMeds] = useState([]);
@@ -54,9 +147,7 @@ export default function Medications() {
 
   const handleDelete = async (id) => {
     const { error } = await supabase.from('medications').delete().eq('id', id);
-    if (!error) {
-      setMeds(meds.filter(m => m.id !== id));
-    }
+    if (!error) setMeds(meds.filter(m => m.id !== id));
   };
 
   const handleRestoreDefaults = async () => {
@@ -66,7 +157,6 @@ export default function Medications() {
       name: med.name,
       dose: med.dose
     }));
-
     await supabase.from('medications').insert(medsToInsert);
     await fetchMeds();
   };
@@ -98,13 +188,7 @@ export default function Medications() {
           <Plus className="w-4 h-4 text-brand-green" /> Add New Medication
         </h3>
         <form onSubmit={handleAdd} className="flex gap-4 flex-col sm:flex-row">
-          <input
-            type="text"
-            placeholder="Drug Name (e.g. Lisinopril)"
-            className="flex-1 bg-white border border-gray-200 rounded-lg px-4 py-2 text-brand-navy focus:border-brand-green focus:ring-2 focus:ring-brand-green/50 outline-none transition"
-            value={newName}
-            onChange={e => setNewName(e.target.value)}
-          />
+          <MedicationAutocomplete value={newName} onChange={setNewName} />
           <input
             type="text"
             placeholder="Dose (Optional)"
