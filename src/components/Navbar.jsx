@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { Menu, X, LogOut, User } from 'lucide-react';
-import logo from '/images/colored-logo.png';
+import logo from '/images/Final_SuppSync_Logo.webp';
 
 export default function Navbar() {
   const [session, setSession] = useState(null);
@@ -38,7 +38,7 @@ export default function Navbar() {
 
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2 group overflow-hidden h-12 md:h-14">
-            <img src={logo} alt="SuppleSafe" className="h-44 md:h-40 w-auto object-cover" />
+            <img src={logo} alt="SuppSync" className="h-44 md:h-40 w-auto object-cover" />
           </Link>
 
           {/* DESKTOP Menu */}

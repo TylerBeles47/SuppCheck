@@ -22,9 +22,9 @@ export default function Home() {
   const [ingredients, setIngredients] = useState([]);
   const [interactions, setInteractions] = useState(null);
   
-  const [userDrugs, setUserDrugs] = useState([]);
+  const [userDrugs, setUserDrugs] = useState(DEMO_DRUGS);
   const [session, setSession] = useState(null);
-  const [loadingMeds, setLoadingMeds] = useState(true);
+  const [loadingMeds, setLoadingMeds] = useState(false);
   const [expandedItems, setExpandedItems] = useState(new Set());
 
   // Camera scanning state
@@ -51,7 +51,10 @@ export default function Home() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
       if (session) fetchUserMeds(session.user.id);
-      else setUserDrugs(DEMO_DRUGS);
+      else {
+        setUserDrugs(DEMO_DRUGS);
+        setLoadingMeds(false);
+      }
     });
 
     return () => subscription.unsubscribe();
@@ -59,14 +62,20 @@ export default function Home() {
 
   const fetchUserMeds = async (userId) => {
     setLoadingMeds(true);
-    const { data, error } = await supabase.from('medications').select('*').eq('user_id', userId);
-    
-    if (error) {
-      console.error("Error fetching meds:", error);
-    } else {
-      setUserDrugs(data || []);
+    try {
+      const { data, error } = await supabase.from('medications').select('*').eq('user_id', userId);
+      if (error) {
+        console.error("Error fetching meds:", error);
+        setUserDrugs([]);
+      } else {
+        setUserDrugs(data || []);
+      }
+    } catch (e) {
+      console.error("Unexpected error fetching meds:", e);
+      setUserDrugs([]);
+    } finally {
+      setLoadingMeds(false);
     }
-    setLoadingMeds(false);
   };
 
   const handleInitializeAccount = async () => {
@@ -277,21 +286,6 @@ export default function Home() {
       
       // Check real interactions using our API service
       const realInteractions = await InteractionService.checkInteractions(userDrugs, parsedIngredients);
-      
-      // If no real interactions found, keep Gemini as fallback
-      if (realInteractions.Major.length === 0 && realInteractions.Moderate.length === 0) {
-        const shuffledDrugs = [...userDrugs].sort(() => 0.5 - Math.random());
-        const selectedDrugs = shuffledDrugs.slice(0, 1); 
-        
-        if (selectedDrugs.length > 0) {
-          realInteractions.Minor.push({
-            supplement: detectedSupplement,
-            drug: selectedDrugs[0].name,
-            details: `AI Analysis: No major interactions found in medical databases. Monitor for any unusual symptoms when combining ${detectedSupplement} with ${selectedDrugs[0].name}.`,
-            source: "AI Analysis"
-          });
-        }
-      }
       
       setInteractions(realInteractions);
 
@@ -514,132 +508,53 @@ export default function Home() {
                   <div className="flex items-center justify-between">
                     <h3 className="text-xl font-bold text-brand-navy">Analysis Report</h3>
                     {interactions.Major.length > 0 && (
-                      <span className="px-3 py-1 rounded-full bg-red-500/10 text-red-600 text-[10px] md:text-xs font-bold border border-red-500/20 uppercase">Major Risk</span>
+                      <span className="px-3 py-1 rounded-full bg-red-100 text-red-600 text-[10px] md:text-xs font-bold border border-red-200 uppercase">Major Risk</span>
                     )}
                   </div>
 
                   {interactions.Major.map((item, i) => {
                     const isExpanded = expandedItems.has(`Major-${i}`);
                     return (
-                      <div key={i} className="bg-red-500/10 border border-red-500/20 rounded-2xl overflow-hidden">
-                        <div 
-                          className="p-5 cursor-pointer hover:bg-red-500/5 transition"
-                          onClick={() => toggleExpanded(i, 'Major')}
-                        >
+                      <div key={i} className="bg-white border-2 border-red-400 rounded-2xl overflow-hidden shadow-sm">
+                        <div className="p-5 cursor-pointer hover:bg-red-50 transition" onClick={() => toggleExpanded(i, 'Major')}>
                           <div className="flex gap-4">
                             <div className="mt-1 shrink-0"><AlertTriangle className="w-6 h-6 text-red-500" /></div>
-                            <div className="flex-grow">
-                              <div className="flex items-center justify-between">
-                                <h4 className="text-base md:text-lg font-bold text-red-400 mb-1">
-                                  🚨 Major Risk: {item.supplement} + {item.drug}
+                            <div className="flex-grow min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <h4 className="text-base md:text-lg font-bold text-red-600 mb-1">
+                                  Major Risk: {item.supplement} + {item.drug}
                                 </h4>
-                                {isExpanded ? <ChevronUp className="w-5 h-5 text-red-400" /> : <ChevronDown className="w-5 h-5 text-red-400" />}
+                                {isExpanded ? <ChevronUp className="w-5 h-5 text-red-500 shrink-0" /> : <ChevronDown className="w-5 h-5 text-red-500 shrink-0" />}
                               </div>
-                              
-                              {item.riskScore && (
-                                <div className="flex items-center gap-3 mb-2">
-                                  <div className="flex items-center gap-1">
-                                    <span className="text-xs font-bold text-red-300">Risk Score:</span>
-                                    <span className="text-sm font-bold text-red-400">{item.riskScore}/10</span>
-                                  </div>
-                                  <div className="flex items-center gap-1">
-                                    <span className="text-xs font-bold text-red-300">Level:</span>
-                                    <span className="text-sm font-bold text-red-400">{item.riskLevel}</span>
-                                  </div>
-                                </div>
-                              )}
-                              
-                              {item.recommendation && (
-                                <p className="text-sm text-red-200/90 font-medium mb-2">{item.recommendation}</p>
-                              )}
-                              
-                              <p className="text-xs text-red-300/60 font-mono">Source: {item.source} • Click to see details</p>
+                              <p className="text-sm text-gray-700 leading-relaxed mb-2">{item.explanation}</p>
+                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Click for mechanism & FDA text</p>
                             </div>
                           </div>
                         </div>
-                        
+
                         {isExpanded && (
-                          <div className="border-t border-red-500/20 bg-red-500/5 p-5 space-y-4">
-                            {/* FDA Drug Label Section */}
-                            {(item.mechanism || (item.source === "FDA Drug Label" && item.details)) && (
-                              <div className="bg-red-500/10 rounded-lg p-4 border border-red-500/30">
-                                <div className="flex items-center gap-2 mb-3">
-                                  <FileText className="w-4 h-4 text-red-400" />
-                                  <span className="text-sm font-bold text-red-300">Official FDA Drug Label</span>
-                                </div>
-                                
-                                {item.mechanism && (
-                                  <div className="mb-3">
-                                    <span className="text-xs font-bold text-red-300">Interaction Mechanism:</span>
-                                    <p className="text-sm text-red-200/80 mt-1">{item.mechanism}</p>
-                                  </div>
-                                )}
-                                
-                                {item.source === "FDA Drug Label" && (
-                                  <div>
-                                    <span className="text-xs font-bold text-red-300">FDA Warning Text:</span>
-                                    <div className="text-sm text-red-200/80 mt-1 bg-red-500/5 p-3 rounded border-l-2 border-red-400">
-                                      {item.details}
-                                    </div>
-                                  </div>
-                                )}
+                          <div className="border-t border-red-200 bg-red-50 p-5 space-y-4">
+                            {item.mechanism && (
+                              <div>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">How it works</span>
+                                <p className="text-sm text-gray-700 mt-1 italic">{item.mechanism}</p>
                               </div>
                             )}
-                            
-                            {/* Adverse Events Section */}
-                            {item.adverseEvents && item.adverseEvents.length > 0 && (
-                              <div className="bg-red-500/10 rounded-lg p-4 border border-red-500/30">
-                                <div className="flex items-center gap-2 mb-3">
-                                  <AlertTriangle className="w-4 h-4 text-red-400" />
-                                  <span className="text-sm font-bold text-red-300">Reported Adverse Events</span>
-                                  <span className="text-xs bg-red-500/20 text-red-300 px-2 py-1 rounded">{item.adverseEvents.length} cases</span>
-                                </div>
-                                
-                                <div className="space-y-3">
-                                  {item.adverseEvents.map((event, eventIndex) => (
-                                    <div key={eventIndex} className="bg-red-500/10 rounded-lg p-3 border-l-2 border-red-400">
-                                      <div className="flex justify-between items-start mb-2">
-                                        <span className="text-xs font-bold text-red-200">Case #{eventIndex + 1}</span>
-                                        <span className="text-xs text-red-300">Report ID: {event.id}</span>
-                                      </div>
-                                      
-                                      <div className="grid grid-cols-2 gap-2 text-xs mb-2">
-                                        <div>
-                                          <span className="font-semibold text-red-200">Patient: </span>
-                                          <span className="text-red-300">{event.sex}, {event.age}</span>
-                                        </div>
-                                        <div>
-                                          <span className="font-semibold text-red-200">Outcome: </span>
-                                          <span className="text-red-300">{event.outcome}</span>
-                                        </div>
-                                      </div>
-                                      
-                                      <div className="mb-2">
-                                        <span className="font-semibold text-red-200 text-xs">Reactions: </span>
-                                        <div className="flex flex-wrap gap-1 mt-1">
-                                          {event.reactions.map((reaction, reactionIndex) => (
-                                            <span key={reactionIndex} className="bg-red-500/20 text-red-200 px-2 py-1 rounded text-xs">
-                                              {reaction.term}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      </div>
-                                      
-                                      <div className="text-xs">
-                                        <span className="font-semibold text-red-200">Seriousness: </span>
-                                        <span className="text-red-300">{event.seriousness.join(', ')}</span>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
+                            {item.recommendation && (
+                              <div className="bg-red-100 border border-red-300 rounded-lg p-3">
+                                <span className="text-xs font-bold text-red-700 uppercase tracking-wide">Recommendation</span>
+                                <p className="text-sm text-red-800 mt-1 font-medium">{item.recommendation}</p>
                               </div>
                             )}
-                            
-                            {/* Fallback for other sources */}
-                            {!item.mechanism && item.source !== "FDA Drug Label" && !item.adverseEvents && (
-                              <div className="bg-red-500/10 rounded-lg p-4 border border-red-500/30">
-                                <span className="text-xs font-bold text-red-300">Additional Information:</span>
-                                <p className="text-sm text-red-200/70 leading-relaxed mt-1">{item.details}</p>
+                            {item.fdaExcerpt && (
+                              <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                  <FileText className="w-4 h-4 text-gray-400" />
+                                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">FDA Label Text</span>
+                                </div>
+                                <blockquote className="text-sm text-gray-600 leading-relaxed bg-white border-l-4 border-red-400 p-3 rounded-r-lg italic">
+                                  "{item.fdaExcerpt}"
+                                </blockquote>
                               </div>
                             )}
                           </div>
@@ -647,59 +562,52 @@ export default function Home() {
                       </div>
                     );
                   })}
-                  
+
                   {interactions.Moderate.map((item, i) => {
                     const isExpanded = expandedItems.has(`Moderate-${i}`);
                     return (
-                      <div key={i} className="bg-amber-500/10 border border-amber-500/20 rounded-2xl overflow-hidden">
-                        <div 
-                          className="p-5 cursor-pointer hover:bg-amber-500/5 transition"
-                          onClick={() => toggleExpanded(i, 'Moderate')}
-                        >
+                      <div key={i} className="bg-white border-2 border-amber-400 rounded-2xl overflow-hidden shadow-sm">
+                        <div className="p-5 cursor-pointer hover:bg-amber-50 transition" onClick={() => toggleExpanded(i, 'Moderate')}>
                           <div className="flex gap-4">
                             <div className="mt-1 shrink-0"><Activity className="w-6 h-6 text-amber-500" /></div>
-                            <div className="flex-grow">
-                              <div className="flex items-center justify-between">
-                                <h4 className="text-base md:text-lg font-bold text-amber-400 mb-1">
-                                  ⚠️ Moderate Risk: {item.supplement} + {item.drug}
+                            <div className="flex-grow min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <h4 className="text-base md:text-lg font-bold text-amber-600 mb-1">
+                                  Moderate Risk: {item.supplement} + {item.drug}
                                 </h4>
-                                {isExpanded ? <ChevronUp className="w-5 h-5 text-amber-400" /> : <ChevronDown className="w-5 h-5 text-amber-400" />}
+                                {isExpanded ? <ChevronUp className="w-5 h-5 text-amber-500 shrink-0" /> : <ChevronDown className="w-5 h-5 text-amber-500 shrink-0" />}
                               </div>
-                              
-                              {item.recommendation && (
-                                <p className="text-sm text-amber-200/90 font-medium mb-2">{item.recommendation}</p>
-                              )}
-                              
-                              <p className="text-xs text-amber-300/60 font-mono">Source: {item.source} • Click for details</p>
+                              <p className="text-sm text-gray-700 leading-relaxed mb-2">{item.explanation}</p>
+                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Click for mechanism & FDA text</p>
                             </div>
                           </div>
                         </div>
-                        
+
                         {isExpanded && (
-                          <div className="border-t border-amber-500/20 bg-amber-500/5 p-5">
-                            {item.adverseEvents && item.adverseEvents.length > 0 && (
-                              <div className="mb-3">
-                                <span className="text-xs font-bold text-amber-300">Reported Cases:</span>
-                                <div className="mt-2 space-y-2">
-                                  {item.adverseEvents.map((event, eventIndex) => (
-                                    <div key={eventIndex} className="bg-amber-500/10 rounded-lg p-3 border-l-2 border-amber-400">
-                                      <div className="flex justify-between items-start mb-2">
-                                        <span className="text-xs font-bold text-amber-200">Case #{eventIndex + 1}</span>
-                                        <span className="text-xs text-amber-300">{event.sex}, {event.age}</span>
-                                      </div>
-                                      <div className="flex flex-wrap gap-1">
-                                        {event.reactions.slice(0, 2).map((reaction, reactionIndex) => (
-                                          <span key={reactionIndex} className="bg-amber-500/20 text-amber-200 px-2 py-1 rounded text-xs">
-                                            {reaction.term}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
+                          <div className="border-t border-amber-200 bg-amber-50 p-5 space-y-4">
+                            {item.mechanism && (
+                              <div>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">How it works</span>
+                                <p className="text-sm text-gray-700 mt-1 italic">{item.mechanism}</p>
                               </div>
                             )}
-                            <p className="text-sm text-amber-200/70 leading-relaxed">{item.details}</p>
+                            {item.recommendation && (
+                              <div className="bg-amber-100 border border-amber-300 rounded-lg p-3">
+                                <span className="text-xs font-bold text-amber-700 uppercase tracking-wide">Recommendation</span>
+                                <p className="text-sm text-amber-800 mt-1 font-medium">{item.recommendation}</p>
+                              </div>
+                            )}
+                            {item.fdaExcerpt && (
+                              <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                  <FileText className="w-4 h-4 text-gray-400" />
+                                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">FDA Label Text</span>
+                                </div>
+                                <blockquote className="text-sm text-gray-600 leading-relaxed bg-white border-l-4 border-amber-400 p-3 rounded-r-lg italic">
+                                  "{item.fdaExcerpt}"
+                                </blockquote>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -709,33 +617,48 @@ export default function Home() {
                   {interactions.Minor.map((item, i) => {
                     const isExpanded = expandedItems.has(`Minor-${i}`);
                     return (
-                      <div key={i} className="bg-blue-500/10 border border-blue-500/20 rounded-2xl overflow-hidden">
-                        <div 
-                          className="p-5 cursor-pointer hover:bg-blue-500/5 transition"
-                          onClick={() => toggleExpanded(i, 'Minor')}
-                        >
+                      <div key={i} className="bg-white border-2 border-blue-300 rounded-2xl overflow-hidden shadow-sm">
+                        <div className="p-5 cursor-pointer hover:bg-blue-50 transition" onClick={() => toggleExpanded(i, 'Minor')}>
                           <div className="flex gap-4">
                             <div className="mt-1 shrink-0"><Pill className="w-6 h-6 text-blue-500" /></div>
-                            <div className="flex-grow">
-                              <div className="flex items-center justify-between">
-                                <h4 className="text-base md:text-lg font-bold text-blue-400 mb-1">
-                                  ℹ️ Minor Risk: {item.supplement} + {item.drug}
+                            <div className="flex-grow min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <h4 className="text-base md:text-lg font-bold text-blue-600 mb-1">
+                                  Minor Risk: {item.supplement} + {item.drug}
                                 </h4>
-                                {isExpanded ? <ChevronUp className="w-5 h-5 text-blue-400" /> : <ChevronDown className="w-5 h-5 text-blue-400" />}
+                                {isExpanded ? <ChevronUp className="w-5 h-5 text-blue-500 shrink-0" /> : <ChevronDown className="w-5 h-5 text-blue-500 shrink-0" />}
                               </div>
-                              
-                              {item.recommendation && (
-                                <p className="text-sm text-blue-200/90 font-medium mb-2">{item.recommendation}</p>
-                              )}
-                              
-                              <p className="text-xs text-blue-300/60 font-mono">Source: {item.source} • Click for details</p>
+                              <p className="text-sm text-gray-700 leading-relaxed mb-2">{item.explanation}</p>
+                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Click for mechanism & FDA text</p>
                             </div>
                           </div>
                         </div>
-                        
+
                         {isExpanded && (
-                          <div className="border-t border-blue-500/20 bg-blue-500/5 p-5">
-                            <p className="text-sm text-blue-200/70 leading-relaxed">{item.details}</p>
+                          <div className="border-t border-blue-200 bg-blue-50 p-5 space-y-4">
+                            {item.mechanism && (
+                              <div>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">How it works</span>
+                                <p className="text-sm text-gray-700 mt-1 italic">{item.mechanism}</p>
+                              </div>
+                            )}
+                            {item.recommendation && (
+                              <div className="bg-blue-100 border border-blue-300 rounded-lg p-3">
+                                <span className="text-xs font-bold text-blue-700 uppercase tracking-wide">Recommendation</span>
+                                <p className="text-sm text-blue-800 mt-1 font-medium">{item.recommendation}</p>
+                              </div>
+                            )}
+                            {item.fdaExcerpt && (
+                              <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                  <FileText className="w-4 h-4 text-gray-400" />
+                                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">FDA Label Text</span>
+                                </div>
+                                <blockquote className="text-sm text-gray-600 leading-relaxed bg-white border-l-4 border-blue-400 p-3 rounded-r-lg italic">
+                                  "{item.fdaExcerpt}"
+                                </blockquote>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
