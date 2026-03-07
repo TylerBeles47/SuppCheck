@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
-import { Pill, Plus, Trash2, Loader, Save, RefreshCw, Search } from 'lucide-react';
+import { Pill, Plus, Trash2, Loader, Save, RefreshCw, Search, AlertCircle, CheckCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const DEFAULT_MEDS_SEED = [
@@ -10,14 +10,42 @@ const DEFAULT_MEDS_SEED = [
   { name: "Atorvastatin", dose: "20mg • Daily" }
 ];
 
-function MedicationAutocomplete({ value, onChange }) {
+// Resolve a drug name to its generic ingredient(s) via RxNorm
+async function resolveIngredients(drugName) {
+  try {
+    // Step 1: Get RxCUI for the drug name
+    const rxcuiRes = await fetch(
+      `https://rxnav.nlm.nih.gov/REST/rxcui.json?name=${encodeURIComponent(drugName)}&search=1`
+    );
+    const rxcuiData = await rxcuiRes.json();
+    const rxcui = rxcuiData?.idGroup?.rxnormId?.[0];
+    if (!rxcui) return null;
+
+    // Step 2: Get ingredient-level concepts (tty=IN)
+    const relatedRes = await fetch(
+      `https://rxnav.nlm.nih.gov/REST/rxcui/${rxcui}/related.json?tty=IN`
+    );
+    const relatedData = await relatedRes.json();
+    const ingredients = relatedData?.relatedGroup?.conceptGroup
+      ?.find(g => g.tty === 'IN')
+      ?.conceptProperties
+      ?.map(p => p.name.replace(/\b\w/g, c => c.toUpperCase())) || [];
+
+    return ingredients.length > 0 ? ingredients : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function MedicationAutocomplete({ value, onChange, onAddMultiple }) {
   const [suggestions, setSuggestions] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [isResolving, setIsResolving] = useState(false);
+  const [combination, setCombination] = useState(null); // { brand, ingredients[] }
   const debounceRef = useRef(null);
   const wrapperRef = useRef(null);
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     const handleClick = (e) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
@@ -34,7 +62,6 @@ function MedicationAutocomplete({ value, onChange }) {
       setShowDropdown(false);
       return;
     }
-
     setIsSearching(true);
     try {
       const res = await fetch(
@@ -46,7 +73,6 @@ function MedicationAutocomplete({ value, onChange }) {
       setShowDropdown(list.length > 0);
     } catch (e) {
       setSuggestions([]);
-      setShowDropdown(false);
     } finally {
       setIsSearching(false);
     }
@@ -55,16 +81,38 @@ function MedicationAutocomplete({ value, onChange }) {
   const handleChange = (e) => {
     const val = e.target.value;
     onChange(val);
+    setCombination(null);
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => fetchSuggestions(val), 300);
   };
 
-  const handleSelect = (name) => {
-    // Capitalize first letter of each word to match proper drug name format
+  const handleSelect = async (name) => {
     const formatted = name.replace(/\b\w/g, c => c.toUpperCase());
-    onChange(formatted);
     setSuggestions([]);
     setShowDropdown(false);
+    setCombination(null);
+    setIsResolving(true);
+
+    const ingredients = await resolveIngredients(formatted);
+    setIsResolving(false);
+
+    if (!ingredients) {
+      // Couldn't resolve — just use as typed
+      onChange(formatted);
+      return;
+    }
+
+    if (ingredients.length === 1 && ingredients[0].toLowerCase() !== formatted.toLowerCase()) {
+      // Brand → single generic (e.g. Tylenol → Acetaminophen)
+      onChange(ingredients[0]);
+    } else if (ingredients.length > 1) {
+      // Combination drug — show prompt
+      onChange(formatted);
+      setCombination({ brand: formatted, ingredients });
+    } else {
+      // Already generic or same name
+      onChange(formatted);
+    }
   };
 
   return (
@@ -73,14 +121,14 @@ function MedicationAutocomplete({ value, onChange }) {
         <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400 pointer-events-none" />
         <input
           type="text"
-          placeholder="Drug Name (e.g. Lisinopril)"
+          placeholder="Drug Name (e.g. Tylenol, Lisinopril)"
           autoComplete="off"
           className="w-full bg-white border border-gray-200 rounded-lg pl-9 pr-4 py-2 text-brand-navy focus:border-brand-green focus:ring-2 focus:ring-brand-green/50 outline-none transition"
           value={value}
           onChange={handleChange}
           onFocus={() => suggestions.length > 0 && setShowDropdown(true)}
         />
-        {isSearching && (
+        {(isSearching || isResolving) && (
           <Loader className="absolute right-3 top-2.5 w-4 h-4 text-gray-400 animate-spin" />
         )}
       </div>
@@ -98,6 +146,49 @@ function MedicationAutocomplete({ value, onChange }) {
             </li>
           ))}
         </ul>
+      )}
+
+      {/* Combination drug prompt */}
+      {combination && (
+        <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-amber-300 rounded-xl shadow-lg p-4">
+          <div className="flex items-start gap-2 mb-3">
+            <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-gray-800">
+                {combination.brand} is a combination drug
+              </p>
+              <p className="text-xs text-gray-500 mt-0.5">It contains multiple active ingredients:</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-3">
+            {combination.ingredients.map((ing, i) => (
+              <span key={i} className="px-2.5 py-1 bg-amber-50 border border-amber-200 rounded-full text-xs font-medium text-amber-800">
+                {ing}
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onMouseDown={() => {
+                onAddMultiple(combination.ingredients);
+                setCombination(null);
+                onChange('');
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-green text-white text-xs font-bold rounded-lg hover:opacity-90 transition"
+            >
+              <CheckCircle className="w-3.5 h-3.5" />
+              Add all separately
+            </button>
+            <button
+              type="button"
+              onMouseDown={() => setCombination(null)}
+              className="px-3 py-1.5 bg-gray-100 text-gray-600 text-xs font-bold rounded-lg hover:bg-gray-200 transition"
+            >
+              Keep as "{combination.brand}"
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -123,7 +214,6 @@ export default function Medications() {
       .from('medications')
       .select('*')
       .order('created_at', { ascending: true });
-
     if (error) console.error(error);
     else setMeds(data);
     setLoading(false);
@@ -132,17 +222,22 @@ export default function Medications() {
   const handleAdd = async (e) => {
     e.preventDefault();
     if (!newName) return;
-
     const { data, error } = await supabase
       .from('medications')
       .insert([{ user_id: session.user.id, name: newName, dose: newDose }])
       .select();
-
     if (!error) {
       setMeds([...meds, data[0]]);
       setNewName('');
       setNewDose('');
     }
+  };
+
+  // Add multiple medications at once (for combination drugs)
+  const handleAddMultiple = async (names) => {
+    const rows = names.map(name => ({ user_id: session.user.id, name, dose: '' }));
+    const { data, error } = await supabase.from('medications').insert(rows).select();
+    if (!error) setMeds(prev => [...prev, ...data]);
   };
 
   const handleDelete = async (id) => {
@@ -188,7 +283,11 @@ export default function Medications() {
           <Plus className="w-4 h-4 text-brand-green" /> Add New Medication
         </h3>
         <form onSubmit={handleAdd} className="flex gap-4 flex-col sm:flex-row">
-          <MedicationAutocomplete value={newName} onChange={setNewName} />
+          <MedicationAutocomplete
+            value={newName}
+            onChange={setNewName}
+            onAddMultiple={handleAddMultiple}
+          />
           <input
             type="text"
             placeholder="Dose (Optional)"
