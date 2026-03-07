@@ -280,11 +280,13 @@ export default function Home() {
       `;
 
       const result = await model.generateContent(prompt);
-      const response = result.response;
-      const text = response.text();
-      const cleanJson = text.replace(/```json/g, '').replace(/```/g, '').trim();
-      const parsedIngredients = JSON.parse(cleanJson);
-      
+      const raw = result.response.text();
+
+      // Extract JSON array from the response even if the model adds extra text or markdown
+      const jsonMatch = raw.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) throw new Error(`Gemini returned unexpected format: ${raw.substring(0, 200)}`);
+      const parsedIngredients = JSON.parse(jsonMatch[0]);
+
       setIngredients(parsedIngredients);
 
       // --- REAL API INTERACTION CHECK ---
@@ -304,8 +306,8 @@ export default function Home() {
       }
 
     } catch (error) {
-      console.error(error);
-      alert("Analysis failed. See console.");
+      console.error('Analysis error:', error);
+      alert(`Analysis failed: ${error.message}`);
     } finally {
       setIsAnalyzing(false);
     }
