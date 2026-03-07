@@ -260,17 +260,23 @@ export default function Home() {
       const drugList = userDrugs.map(d => d.name).join(", ");
 
       const prompt = `
-        Analyze this text extracted from a supplement label and identify the active ingredients.
+        Analyze this text extracted from a supplement label and identify the active supplement ingredients.
 
         Extracted Text:
         ${extractedText}
 
+        The user's current medications (DO NOT include these as ingredients):
+        ${drugList}
+
         Instructions:
-        1. Identify and extract ONLY the active ingredients (vitamins, minerals, herbs, supplements, etc.)
-        2. Ignore inactive ingredients, fillers, or other non-active components
-        3. Return ONLY a JSON array of strings for the active ingredients (e.g., ["Vitamin C", "Zinc", "Magnesium"])
-        4. Do not include markdown formatting or any other text
-        5. If no active ingredients are found, return an empty array []
+        1. Identify and extract ONLY the active supplement ingredients (vitamins, minerals, herbs, botanicals, amino acids, etc.)
+        2. Ignore inactive ingredients, fillers, preservatives, and other non-active components
+        3. Do NOT include any of the user's medications listed above — they are not supplement ingredients
+        4. Do NOT include dosage amounts, serving sizes, or brand names
+        5. Normalize ingredient names to their standard form (e.g. "St. John's Wort" not "so johns wort extract")
+        6. Return ONLY a JSON array of strings (e.g. ["St. John's Wort", "Zinc", "Vitamin C"])
+        7. Do not include markdown formatting or any other text
+        8. If no active ingredients are found, return an empty array []
       `;
 
       const result = await model.generateContent(prompt);
@@ -536,13 +542,13 @@ export default function Home() {
                           <div className="border-t border-red-200 bg-red-50 p-5 space-y-4">
                             {item.mechanism && (
                               <div>
-                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">How it works</span>
-                                <p className="text-sm text-gray-700 mt-1 italic">{item.mechanism}</p>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">For healthcare providers</span>
+                                <p className="text-sm text-gray-600 mt-1 italic">{item.mechanism}</p>
                               </div>
                             )}
                             {item.recommendation && (
                               <div className="bg-red-100 border border-red-300 rounded-lg p-3">
-                                <span className="text-xs font-bold text-red-700 uppercase tracking-wide">Recommendation</span>
+                                <span className="text-xs font-bold text-red-700 uppercase tracking-wide">What to do</span>
                                 <p className="text-sm text-red-800 mt-1 font-medium">{item.recommendation}</p>
                               </div>
                             )}
@@ -578,7 +584,7 @@ export default function Home() {
                                 {isExpanded ? <ChevronUp className="w-5 h-5 text-amber-500 shrink-0" /> : <ChevronDown className="w-5 h-5 text-amber-500 shrink-0" />}
                               </div>
                               <p className="text-sm text-gray-700 leading-relaxed mb-2">{item.explanation}</p>
-                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Click for mechanism & FDA text</p>
+                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Tap for details</p>
                             </div>
                           </div>
                         </div>
@@ -587,13 +593,13 @@ export default function Home() {
                           <div className="border-t border-amber-200 bg-amber-50 p-5 space-y-4">
                             {item.mechanism && (
                               <div>
-                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">How it works</span>
-                                <p className="text-sm text-gray-700 mt-1 italic">{item.mechanism}</p>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">For healthcare providers</span>
+                                <p className="text-sm text-gray-600 mt-1 italic">{item.mechanism}</p>
                               </div>
                             )}
                             {item.recommendation && (
                               <div className="bg-amber-100 border border-amber-300 rounded-lg p-3">
-                                <span className="text-xs font-bold text-amber-700 uppercase tracking-wide">Recommendation</span>
+                                <span className="text-xs font-bold text-amber-700 uppercase tracking-wide">What to do</span>
                                 <p className="text-sm text-amber-800 mt-1 font-medium">{item.recommendation}</p>
                               </div>
                             )}
@@ -629,7 +635,7 @@ export default function Home() {
                                 {isExpanded ? <ChevronUp className="w-5 h-5 text-blue-500 shrink-0" /> : <ChevronDown className="w-5 h-5 text-blue-500 shrink-0" />}
                               </div>
                               <p className="text-sm text-gray-700 leading-relaxed mb-2">{item.explanation}</p>
-                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Click for mechanism & FDA text</p>
+                              <p className="text-xs text-gray-400 font-mono">Source: {item.source} • Tap for details</p>
                             </div>
                           </div>
                         </div>
@@ -638,13 +644,13 @@ export default function Home() {
                           <div className="border-t border-blue-200 bg-blue-50 p-5 space-y-4">
                             {item.mechanism && (
                               <div>
-                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">How it works</span>
-                                <p className="text-sm text-gray-700 mt-1 italic">{item.mechanism}</p>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">For healthcare providers</span>
+                                <p className="text-sm text-gray-600 mt-1 italic">{item.mechanism}</p>
                               </div>
                             )}
                             {item.recommendation && (
                               <div className="bg-blue-100 border border-blue-300 rounded-lg p-3">
-                                <span className="text-xs font-bold text-blue-700 uppercase tracking-wide">Recommendation</span>
+                                <span className="text-xs font-bold text-blue-700 uppercase tracking-wide">What to do</span>
                                 <p className="text-sm text-blue-800 mt-1 font-medium">{item.recommendation}</p>
                               </div>
                             )}
@@ -666,13 +672,30 @@ export default function Home() {
                   })}
 
                   {interactions.Major.length === 0 && interactions.Moderate.length === 0 && interactions.Minor.length === 0 && (
-                     <div className="bg-brand-green/10 border border-brand-green/20 rounded-2xl p-5 flex gap-4 shadow-sm">
-                        <div className="mt-1 shrink-0"><Pill className="w-6 h-6 text-brand-green" /></div>
-                        <div>
-                          <h4 className="text-base md:text-lg font-bold text-brand-green mb-1">No Interactions Found</h4>
-                          <p className="text-sm md:text-base text-gray-700 leading-relaxed">No interactions found in FDA and NLM databases. Always consult your healthcare provider before starting new supplements.</p>
-                        </div>
-                     </div>
+                    <div className="bg-green-50 border border-green-200 rounded-2xl p-5 flex gap-4 shadow-sm">
+                      <div className="mt-1 shrink-0"><Pill className="w-6 h-6 text-green-600" /></div>
+                      <div>
+                        <h4 className="text-base md:text-lg font-bold text-green-700 mb-1">No Interactions Found</h4>
+                        <p className="text-sm text-gray-700 leading-relaxed">No documented interactions found in FDA drug labels. Always consult your healthcare provider before starting new supplements.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Medications checked with no interactions */}
+                  {interactions.clean && interactions.clean.length > 0 && (
+                    interactions.Major.length > 0 || interactions.Moderate.length > 0 || interactions.Minor.length > 0
+                  ) && (
+                    <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4">
+                      <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Checked — no interactions found with:</p>
+                      <div className="flex flex-wrap gap-2">
+                        {interactions.clean.map((item, i) => (
+                          <span key={i} className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-gray-200 rounded-full text-sm text-gray-600 font-medium shadow-sm">
+                            <span className="w-2 h-2 rounded-full bg-green-400 shrink-0" />
+                            {item.drug}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   )}
 
                   {/* RESET BUTTON */}
